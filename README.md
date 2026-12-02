@@ -36,6 +36,14 @@ left untouched rather than reloaded.
 | **Collaborative / RTC-backed** documents (JupyterGIS, JupyterCAD, chat files, …) | No            | The document's own provider owns synchronization.                                                                                                                                               |
 | Any other / third-party document type                                            | No            | Excluded by default (allowlist).                                                                                                                                                                |
 
+## JupyterLite
+
+Install `jupyter-live-content` in the environment that builds the JupyterLite
+site, then rebuild the site. In JupyterLite the extension listens to the
+in-browser contents manager. When a kernel writes a file on the mounted
+drive, an open Markdown preview, image viewer, or text editor in the same
+session can refresh. The same rules for unsaved edits and notebooks apply.
+
 ## Real-time collaboration (RTC)
 
 If an RTC provider (`jupyter_server_ydoc` / Jupyter Collaboration, or

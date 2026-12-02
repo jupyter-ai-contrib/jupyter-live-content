@@ -1,5 +1,5 @@
 import { PageConfig, URLExt } from '@jupyterlab/coreutils';
-import { ServerConnection } from '@jupyterlab/services';
+import { Contents, ServerConnection } from '@jupyterlab/services';
 import { Signal } from '@lumino/signaling';
 
 import { ILiveContentConnector, LiveContentMessage } from './tokens';
@@ -12,7 +12,8 @@ import { ILiveContentConnector, LiveContentMessage } from './tokens';
 const DISABLED_PAGE_CONFIG_KEY = 'liveContentServerDisabled';
 
 /**
- * Manages a single WebSocket connection to the live-content server extension.
+ * Receives updates from JupyterLite's in-browser contents manager or a
+ * WebSocket connection to the live-content server extension.
  *
  * Outgoing messages sent before the socket is open are queued and flushed on
  * open. The connection auto-reconnects with a short fixed backoff; on reconnect
@@ -24,7 +25,10 @@ const DISABLED_PAGE_CONFIG_KEY = 'liveContentServerDisabled';
  * reconnect forever) and simply drops any messages.
  */
 export class LiveContentConnector implements ILiveContentConnector {
-  constructor(serverSettings: ServerConnection.ISettings) {
+  constructor(
+    serverSettings: ServerConnection.ISettings,
+    localContents?: Pick<Contents.IManager, 'fileChanged'>
+  ) {
     this._serverSettings = serverSettings;
     this._ready = new Promise<void>(resolve => {
       this._resolveReady = resolve;
@@ -35,8 +39,16 @@ export class LiveContentConnector implements ILiveContentConnector {
       this._resolveReady();
       return;
     }
+    if (localContents) {
+      this.localContents = localContents;
+      localContents.fileChanged.connect(this._onContentsChanged, this);
+      this._resolveReady();
+      return;
+    }
     this._connect();
   }
+
+  readonly localContents?: Pick<Contents.IManager, 'fileChanged'>;
 
   get messageReceived(): Signal<this, LiveContentMessage> {
     return this._messageReceived;
@@ -51,7 +63,7 @@ export class LiveContentConnector implements ILiveContentConnector {
   }
 
   sendMessage(message: LiveContentMessage): void {
-    if (this._disabled) {
+    if (this._disabled || this.localContents) {
       return;
     }
     const raw = JSON.stringify(message);
@@ -59,6 +71,25 @@ export class LiveContentConnector implements ILiveContentConnector {
       this._ws.send(raw);
     } else {
       this._pending.push(raw);
+    }
+  }
+
+  private _onContentsChanged(
+    _: Contents.IManager,
+    change: Contents.IChangedArgs
+  ): void {
+    const model = change.newValue;
+    if (change.type === 'save' && model?.path) {
+      this._messageReceived.emit({
+        type: 'server_update',
+        path: model.path,
+        hash: model.hash,
+        content:
+          model.format === 'text' && typeof model.content === 'string'
+            ? model.content
+            : undefined,
+        lastModified: model.last_modified
+      });
     }
   }
 
@@ -114,6 +145,7 @@ export class LiveContentConnector implements ILiveContentConnector {
 
   dispose(): void {
     this._disposed = true;
+    this.localContents?.fileChanged.disconnect(this._onContentsChanged, this);
     if (this._ws) {
       this._ws.close();
       this._ws = null;
