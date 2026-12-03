@@ -12,11 +12,18 @@ import { ISignal } from '@lumino/signaling';
 export type LiveContentMessage =
   | { type: 'client_opened'; path: string }
   | { type: 'client_closed'; path: string }
-  | { type: 'server_update'; path: string; hash?: string | null };
+  | {
+      type: 'server_update';
+      path: string;
+      hash?: string | null;
+      /** The raw text and revision of a save reported by an in-browser drive. */
+      content?: string;
+      lastModified?: string;
+    };
 
 /**
- * The transport plugin. Owns the single WebSocket connection to the
- * `api/live-content/ws` endpoint and exposes typed send/receive.
+ * The transport plugin. Provides typed messages from the live-content server
+ * or an in-browser contents manager.
  */
 export interface ILiveContentConnector {
   /** Emitted for every message received from the server. */

@@ -12,27 +12,30 @@ import { IDocumentWidget } from '@jupyterlab/docregistry';
 import { LiveContentConnector } from './connector';
 import { applyServerUpdate } from './applier';
 import { LiveDocumentRegistry } from './registry';
+import { LocalTextFormats } from './localtext';
 import { ILiveContentConnector, ILiveDocumentRegistry } from './tokens';
 
 export { ILiveContentConnector, ILiveDocumentRegistry } from './tokens';
 export type { LiveContentMessage } from './tokens';
 
 const PLUGIN_NAMESPACE = '@jupyter-ai-contrib/live-content';
+const LITE_PLUGIN = '@jupyterlite/application-extension:service-worker-manager';
 
 /**
  * Plugin 1 - the transport.
  *
- * Provides `ILiveContentConnector`: the single WebSocket channel to the server
- * extension, plus the typed message API defined in `tokens.ts`.
+ * Provides file change notifications from the JupyterLite drive or the server
+ * extension.
  */
 const connectorPlugin: JupyterFrontEndPlugin<ILiveContentConnector> = {
   id: `${PLUGIN_NAMESPACE}:connector`,
-  description: 'Provides the live-content WebSocket channel to the server.',
+  description: 'Provides change notifications for open documents.',
   autoStart: true,
   provides: ILiveContentConnector,
   activate: (app: JupyterFrontEnd): ILiveContentConnector => {
     const connector = new LiveContentConnector(
-      app.serviceManager.serverSettings
+      app.serviceManager.serverSettings,
+      app.hasPlugin(LITE_PLUGIN) ? app.serviceManager.contents : undefined
     );
     console.log(`${PLUGIN_NAMESPACE}:connector is activated`);
     return connector;
@@ -133,11 +136,22 @@ const applierPlugin: JupyterFrontEndPlugin<void> = {
     connector: ILiveContentConnector,
     registry: ILiveDocumentRegistry
   ): void => {
+    const local =
+      connector instanceof LiveContentConnector && connector.localContents
+        ? new LocalTextFormats(app.serviceManager.contents, registry)
+        : undefined;
     connector.messageReceived.connect((_, message) => {
       if (message.type !== 'server_update') {
         return;
       }
-      applyServerUpdate(registry, message.path, message.hash);
+      const { path, hash, content, lastModified } = message;
+      if (local && !hash && content !== undefined) {
+        const widget = registry.get(path);
+        if (widget && local.matches(widget, content, lastModified)) {
+          return;
+        }
+      }
+      applyServerUpdate(registry, path, hash);
     });
 
     console.log(`${PLUGIN_NAMESPACE}:applier is activated`);
